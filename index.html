@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ms">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Solat Overlay</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="topbar">
+        <div>
+          <h1 id="app-title">Solat Overlay</h1>
+          <p id="zone-subtitle" class="muted">Memuatkan zon...</p>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-mute" class="icon-btn" title="Bisu / Nyahbisu">🔊</button>
+          <button id="btn-tab-schedule" class="tab-btn active">Jadual</button>
+          <button id="btn-tab-settings" class="tab-btn">Tetapan</button>
+        </div>
+      </header>
+
+      <main id="view-schedule" class="view active">
+        <section class="hero-card">
+          <div class="hero-row">
+            <span id="lbl-next" class="badge">Waktu Seterusnya</span>
+            <span id="source-pill" class="source-pill">JAKIM</span>
+          </div>
+          <div class="hero-main">
+            <div id="next-name" class="next-name">-</div>
+            <div id="next-countdown" class="countdown">--:--:--</div>
+          </div>
+          <div class="hero-footer">
+            <span id="next-at" class="muted">-</span>
+            <button id="btn-refresh" class="ghost-btn">Segar Semula</button>
+          </div>
+          <p id="status-note" class="status-note hidden"></p>
+        </section>
+
+        <section class="prayer-list" id="prayer-list"></section>
+
+        <section class="test-bar">
+          <button id="btn-test-masuk" class="secondary-btn">Uji Pop-up Masuk Waktu</button>
+          <button id="btn-test-warn" class="secondary-btn">Uji Amaran 15m</button>
+        </section>
+      </main>
+
+      <main id="view-settings" class="view">
+        <form id="settings-form" class="settings-form">
+          <div class="field-group">
+            <label for="sel-provider" id="lbl-provider">Sumber Data</label>
+            <select id="sel-provider">
+              <option value="auto">Auto (JAKIM untuk MY / Aladhan luar negara)</option>
+              <option value="jakim">JAKIM e-Solat Sahaja</option>
+              <option value="aladhan">Aladhan API Sahaja</option>
+              <option value="offline">Pengiraan Luar Talian (Adhan 20°/18°)</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="sel-zone" id="lbl-zone">Zon JAKIM (Malaysia)</label>
+            <div class="row-inline">
+              <select id="sel-zone"></select>
+              <button type="button" id="btn-detect" class="secondary-btn">Kesan Auto</button>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="inp-lat">Latitud</label>
+              <input id="inp-lat" type="number" step="0.0001" />
+            </div>
+            <div class="field-group">
+              <label for="inp-lon">Longitud</label>
+              <input id="inp-lon" type="number" step="0.0001" />
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="sel-monitor" id="lbl-monitor">Monitor Overlay</label>
+              <select id="sel-monitor">
+                <option value="active">Monitor Aktif</option>
+                <option value="primary">Monitor Utama</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="sel-audio" id="lbl-audio">Audio Masuk Waktu</label>
+              <select id="sel-audio">
+                <option value="short_adhan">Azan Ringkas</option>
+                <option value="full_adhan">Azan Penuh</option>
+                <option value="soft_chime">Nada Lembut</option>
+                <option value="silent">Senyap</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="sel-lang" id="lbl-lang">Bahasa</label>
+              <select id="sel-lang">
+                <option value="auto">Auto (Sistem)</option>
+                <option value="ms">Bahasa Melayu</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="sel-theme" id="lbl-theme">Tema</label>
+              <select id="sel-theme">
+                <option value="dark">Gelap (Dark)</option>
+                <option value="light">Cerah (Light)</option>
+                <option value="system">Ikut Sistem</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="inp-masuk-secs" id="lbl-masuk-secs">Tempoh Pop-up Masuk (saat, 0 = kekal)</label>
+              <input id="inp-masuk-secs" type="number" min="0" max="600" step="1" />
+            </div>
+            <div class="field-group">
+              <label for="inp-warn-secs" id="lbl-warn-secs">Tempoh Pop-up Amaran (saat)</label>
+              <input id="inp-warn-secs" type="number" min="5" max="600" step="1" />
+            </div>
+          </div>
+
+          <div class="checks">
+            <label><input type="checkbox" id="chk-warning-audio" /> <span id="lbl-chk-wa">Bunyi amaran 30 & 15 minit</span></label>
+            <label><input type="checkbox" id="chk-early-morning" /> <span id="lbl-chk-em">Amaran 30/15m sebelum Subuh (awal pagi)</span></label>
+            <label><input type="checkbox" id="chk-dnd" /> <span id="lbl-chk-dnd">Hormati Focus Assist / Do Not Disturb</span></label>
+            <label><input type="checkbox" id="chk-autostart" /> <span id="lbl-chk-auto">Mula automatik bersama Windows</span></label>
+          </div>
+
+          <button type="submit" class="primary-btn" id="btn-save">Simpan Tetapan</button>
+        </form>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

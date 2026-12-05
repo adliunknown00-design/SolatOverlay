@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ms">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Solat Alert Overlay</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body class="overlay-body">
+    <div id="overlay-card" class="overlay-card masuk">
+      <div class="overlay-accent"></div>
+      <div class="overlay-content">
+        <div class="overlay-header">
+          <span id="ov-badge" class="ov-badge">WAKTU SOLAT</span>
+          <span id="ov-time" class="ov-time">13:15</span>
+        </div>
+        <div id="ov-title" class="ov-title">Masuk Waktu Zohor</div>
+        <div id="ov-subtitle" class="ov-subtitle">Waktu solat Zohor bermula sekarang</div>
+      </div>
+      <div class="overlay-actions">
+        <button id="ov-mute" type="button" class="ov-btn" title="Bisu">🔇</button>
+        <button id="ov-close" type="button" class="ov-btn close" title="Tutup">✕</button>
+      </div>
+    </div>
+    <script type="module" src="/src/overlay.ts"></script>
+  </body>
+</html>
