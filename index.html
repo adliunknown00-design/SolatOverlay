@@ -50,31 +50,43 @@
           <div class="field-group">
             <label for="sel-provider" id="lbl-provider">Sumber Data</label>
             <select id="sel-provider">
-              <option value="auto">Auto (JAKIM untuk MY / Aladhan luar negara)</option>
+              <option value="auto">Auto (Waktu Solat API untuk MY / Aladhan luar negara)</option>
+              <option value="waktu_solat">Waktu Solat API (Malaysia)</option>
               <option value="jakim">JAKIM e-Solat Sahaja</option>
               <option value="aladhan">Aladhan API Sahaja</option>
               <option value="offline">Pengiraan Luar Talian (Adhan 20°/18°)</option>
             </select>
           </div>
 
-          <div class="field-group">
-            <label for="sel-zone" id="lbl-zone">Zon JAKIM (Malaysia)</label>
-            <div class="row-inline">
-              <select id="sel-zone"></select>
-              <button type="button" id="btn-detect" class="secondary-btn">Kesan Auto</button>
+          <section class="location-card" aria-labelledby="location-heading">
+            <div class="location-card-header">
+              <div>
+                <h2 id="location-heading">Lokasi</h2>
+                <p id="location-help">Pilih negeri dan zon waktu solat anda.</p>
+              </div>
+              <button type="button" id="btn-detect" class="secondary-btn location-detect">
+                <span aria-hidden="true">⌖</span> Kesan lokasi
+              </button>
             </div>
-          </div>
 
-          <div class="field-row">
-            <div class="field-group">
-              <label for="inp-lat">Latitud</label>
-              <input id="inp-lat" type="number" step="0.0001" />
+            <div class="field-row location-selects">
+              <div class="field-group">
+                <label for="sel-state" id="lbl-state">Negeri</label>
+                <select id="sel-state"></select>
+              </div>
+              <div class="field-group">
+                <label for="sel-zone" id="lbl-zone">Zon Malaysia</label>
+                <select id="sel-zone"></select>
+              </div>
             </div>
-            <div class="field-group">
-              <label for="inp-lon">Longitud</label>
-              <input id="inp-lon" type="number" step="0.0001" />
+
+            <div class="coordinates" aria-label="Koordinat lokasi automatik">
+              <span class="coordinates-label">Koordinat automatik</span>
+              <span class="coordinate-value"><span>LAT</span><strong id="inp-lat">—</strong></span>
+              <span class="coordinate-divider" aria-hidden="true"></span>
+              <span class="coordinate-value"><span>LON</span><strong id="inp-lon">—</strong></span>
             </div>
-          </div>
+          </section>
 
           <div class="field-row">
             <div class="field-group">

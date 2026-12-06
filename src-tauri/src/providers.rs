@@ -97,6 +97,7 @@ fn parse_aladhan_date(raw: &str) -> Option<String> {
 
 fn cache_key(settings: &AppSettings) -> String {
     match settings.provider_mode {
+        ProviderMode::WaktuSolat => format!("waktusolat_{}", settings.zone_code),
         ProviderMode::Jakim => format!("jakim_{}", settings.zone_code),
         ProviderMode::Aladhan => format!("aladhan_{:.2}_{:.2}", settings.latitude, settings.longitude),
         ProviderMode::Offline => format!("offline_{:.2}_{:.2}", settings.latitude, settings.longitude),
@@ -204,10 +205,44 @@ async fn fetch_jakim_month(zone: &str, year: i32, month: u32) -> Result<MonthlyS
     Ok(MonthlySchedule {
         year,
         month,
-        source: DataSourceKind::Jakim,
+        source: DataSourceKind::WaktuSolat,
         key: format!("jakim_{zone}"),
         days,
     })
+}
+
+async fn fetch_waktu_solat_month(zone: &str, year: i32, month: u32) -> Result<MonthlySchedule, String> {
+    let client = reqwest::Client::builder()
+        .timeout(StdDuration::from_secs(10))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let url = format!("https://api.waktusolat.app/solat/{zone}?year={year}&month={month}");
+    let resp = client.get(&url)
+        .header("User-Agent", "SolatOverlay/0.1")
+        .send().await.map_err(|e| format!("Ralat rangkaian Waktu Solat API: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Status Waktu Solat API HTTP {}", resp.status()));
+    }
+    let body: JakimResponse = resp.json().await
+        .map_err(|e| format!("Ralat JSON Waktu Solat API: {e}"))?;
+    let raw_days = body.prayer_time.unwrap_or_default();
+    let days = raw_days.into_iter().filter_map(|d| {
+        let date = parse_jakim_date(&d.date)?;
+        Some(PrayerDay {
+            date,
+            imsak: trim_hhmm(&d.imsak),
+            subuh: trim_hhmm(&d.fajr),
+            syuruk: trim_hhmm(&d.syuruk),
+            zohor: trim_hhmm(&d.dhuhr),
+            asar: trim_hhmm(&d.asr),
+            maghrib: trim_hhmm(&d.maghrib),
+            isyak: trim_hhmm(&d.isha),
+        })
+    }).collect::<Vec<_>>();
+    if days.is_empty() {
+        return Err("Waktu Solat API tidak memulangkan jadual yang sah".to_string());
+    }
+    Ok(MonthlySchedule { year, month, source: DataSourceKind::Jakim, key: format!("waktusolat_{zone}"), days })
 }
 
 async fn fetch_aladhan_month(
@@ -338,6 +373,7 @@ pub async fn get_or_fetch_month(
 
     let mut note: Option<String> = None;
     let fetched = match settings.provider_mode {
+        ProviderMode::WaktuSolat => fetch_waktu_solat_month(&settings.zone_code, year, month).await,
         ProviderMode::Offline => {
             Ok(compute_offline_month(settings.latitude, settings.longitude, year, month))
         }
@@ -347,13 +383,17 @@ pub async fn get_or_fetch_month(
         }
         ProviderMode::Auto => {
             if settings.country_code.eq_ignore_ascii_case("MY") {
-                match fetch_jakim_month(&settings.zone_code, year, month).await {
+                match fetch_waktu_solat_month(&settings.zone_code, year, month).await {
                     Ok(s) => Ok(s),
-                    Err(err_jakim) => {
-                        note = Some(format!(
-                            "JAKIM tidak dapat dihubungi ({err_jakim}). Guna sandaran luar talian."
-                        ));
-                        Err(err_jakim)
+                    Err(err_api) => match fetch_jakim_month(&settings.zone_code, year, month).await {
+                        Ok(s) => {
+                            note = Some(format!("Waktu Solat API gagal ({err_api}). Menggunakan JAKIM e-Solat sebagai sandaran."));
+                            Ok(s)
+                        }
+                        Err(err_jakim) => {
+                            note = Some(format!("Waktu Solat API dan JAKIM gagal ({err_api}; {err_jakim}). Menggunakan kiraan luar talian."));
+                            Err(err_jakim)
+                        }
                     }
                 }
             } else {

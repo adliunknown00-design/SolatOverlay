@@ -1,5 +1,5 @@
-export type ProviderMode = "auto" | "jakim" | "aladhan" | "offline";
-export type DataSourceKind = "jakim" | "aladhan" | "adhan_offline";
+export type ProviderMode = "auto" | "waktu_solat" | "jakim" | "aladhan" | "offline";
+export type DataSourceKind = "jakim" | "waktu_solat" | "aladhan" | "adhan_offline";
 export type MonitorTarget = "active" | "primary";
 export type LanguageMode = "auto" | "ms" | "en";
 export type ThemeMode = "dark" | "light" | "system";

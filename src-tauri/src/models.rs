@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum ProviderMode {
     Auto,
+    WaktuSolat,
     Jakim,
     Aladhan,
     Offline,
@@ -13,6 +14,7 @@ pub enum ProviderMode {
 #[serde(rename_all = "snake_case")]
 pub enum DataSourceKind {
     Jakim,
+    WaktuSolat,
     Aladhan,
     AdhanOffline,
 }

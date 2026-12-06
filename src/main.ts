@@ -21,7 +21,7 @@ const STRINGS = {
     detect: "Kesan Auto",
     at: "pada",
     source: "Sumber Data",
-    zone: "Zon JAKIM (Malaysia)",
+    zone: "Zon Malaysia",
     monitor: "Monitor Overlay",
     audio: "Audio Masuk Waktu",
     lang: "Bahasa",
@@ -45,7 +45,7 @@ const STRINGS = {
     detect: "Auto Detect",
     at: "at",
     source: "Data Source",
-    zone: "JAKIM Zone (Malaysia)",
+    zone: "Malaysia Zone",
     monitor: "Overlay Monitor",
     audio: "Prayer Time Audio",
     lang: "Language",
@@ -64,7 +64,8 @@ let zones: ZoneInfo[] = [];
 let countdownTimer: number | null = null;
 
 function sourceLabel(src: DataSourceKind): string {
-  if (src === "jakim") return "JAKIM e-Solat";
+  if (src === "waktu_solat") return "Waktu Solat API";
+  if (src === "jakim") return "Waktu Solat Malaysia";
   if (src === "aladhan") return "Aladhan API";
   return "Adhan Offline (20°/18°)";
 }
@@ -174,8 +175,8 @@ function renderSnapshot(snap: AppSnapshot) {
 function populateSettingsForm(s: AppSettings) {
   (document.getElementById("sel-provider") as HTMLSelectElement).value = s.provider_mode;
   (document.getElementById("sel-zone") as HTMLSelectElement).value = s.zone_code;
-  (document.getElementById("inp-lat") as HTMLInputElement).value = String(s.latitude);
-  (document.getElementById("inp-lon") as HTMLInputElement).value = String(s.longitude);
+  document.getElementById("inp-lat")!.textContent = s.latitude.toFixed(4);
+  document.getElementById("inp-lon")!.textContent = s.longitude.toFixed(4);
   (document.getElementById("sel-monitor") as HTMLSelectElement).value = s.monitor_target;
   (document.getElementById("sel-audio") as HTMLSelectElement).value = s.masuk_audio;
   (document.getElementById("sel-lang") as HTMLSelectElement).value = s.language;
@@ -201,22 +202,42 @@ async function loadSnapshot() {
 
 async function init() {
   zones = await invoke<ZoneInfo[]>("list_jakim_zones");
+  const selState = document.getElementById("sel-state") as HTMLSelectElement;
   const selZone = document.getElementById("sel-zone") as HTMLSelectElement;
-  selZone.innerHTML = "";
-  for (const z of zones) {
+  const states = [...new Set(zones.map((zone) => zone.state))];
+  for (const state of states) {
     const opt = document.createElement("option");
-    opt.value = z.code;
-    opt.textContent = `${z.code} — ${z.state}: ${z.name}`;
-    selZone.appendChild(opt);
+    opt.value = state;
+    opt.textContent = state;
+    selState.appendChild(opt);
   }
 
-  selZone.addEventListener("change", () => {
+  const populateZones = (preferredCode?: string) => {
+    const stateZones = zones.filter((zone) => zone.state === selState.value);
+    selZone.replaceChildren(...stateZones.map((z) => {
+      const opt = document.createElement("option");
+      opt.value = z.code;
+      opt.textContent = `${z.code} — ${z.name}`;
+      return opt;
+    }));
+    if (preferredCode && stateZones.some((zone) => zone.code === preferredCode)) {
+      selZone.value = preferredCode;
+    }
+  };
+
+  const setCoordinatesFromZone = () => {
     const chosen = zones.find((z) => z.code === selZone.value);
     if (chosen) {
-      (document.getElementById("inp-lat") as HTMLInputElement).value = String(chosen.lat);
-      (document.getElementById("inp-lon") as HTMLInputElement).value = String(chosen.lon);
+      document.getElementById("inp-lat")!.textContent = chosen.lat.toFixed(4);
+      document.getElementById("inp-lon")!.textContent = chosen.lon.toFixed(4);
     }
+  };
+
+  selState.addEventListener("change", () => {
+    populateZones();
+    setCoordinatesFromZone();
   });
+  selZone.addEventListener("change", setCoordinatesFromZone);
 
   const tabSchedule = document.getElementById("btn-tab-schedule")!;
   const tabSettings = document.getElementById("btn-tab-settings")!;
@@ -253,6 +274,13 @@ async function init() {
   document.getElementById("btn-detect")!.addEventListener("click", async () => {
     const snap = await invoke<AppSnapshot>("detect_location");
     renderSnapshot(snap);
+    if (snap.settings.country_code.toUpperCase() === "MY") {
+      const detectedZone = zones.find((zone) => zone.code === snap.settings.zone_code);
+      if (detectedZone) {
+        selState.value = detectedZone.state;
+        populateZones(detectedZone.code);
+      }
+    }
   });
 
   document.getElementById("btn-test-masuk")!.addEventListener("click", async () => {
@@ -282,9 +310,12 @@ async function init() {
         .value as AppSettings["provider_mode"],
       zone_code: zoneCode,
       zone_name: zoneObj ? `${zoneObj.state} - ${zoneObj.name}` : currentSnapshot.settings.zone_name,
-      latitude: parseFloat((document.getElementById("inp-lat") as HTMLInputElement).value) || 3.139,
-      longitude:
-        parseFloat((document.getElementById("inp-lon") as HTMLInputElement).value) || 101.6869,
+      latitude: zoneObj && currentSnapshot.settings.country_code.toUpperCase() === "MY"
+        ? zoneObj.lat
+        : currentSnapshot.settings.latitude,
+      longitude: zoneObj && currentSnapshot.settings.country_code.toUpperCase() === "MY"
+        ? zoneObj.lon
+        : currentSnapshot.settings.longitude,
       monitor_target: (document.getElementById("sel-monitor") as HTMLSelectElement)
         .value as AppSettings["monitor_target"],
       masuk_audio: (document.getElementById("sel-audio") as HTMLSelectElement)
@@ -313,6 +344,14 @@ async function init() {
   });
 
   await loadSnapshot();
+  const initialZone = zones.find((zone) => zone.code === currentSnapshot?.settings.zone_code);
+  if (initialZone) {
+    selState.value = initialZone.state;
+    populateZones(initialZone.code);
+    setCoordinatesFromZone();
+  } else {
+    populateZones();
+  }
 }
 
 init();
