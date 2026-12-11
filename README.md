@@ -212,3 +212,13 @@ MIT — see [LICENSE](LICENSE).
 - [Aladhan API](https://aladhan.com/prayer-times-api) — worldwide prayer times API
 - [adhan-rs](https://github.com/batoulapps/adhan-rs) — offline prayer calculation (Rust)
 - [Tauri](https://tauri.app/) — lightweight, secure desktop framework
+
+## Screenshots
+
+![SolatOverlay app](apps.png)
+
+![SolatOverlay settings](settings.png)
+
+![Notification 15 minit terakhir](notification-15-minit-terakhir.png)
+
+![Notification masuk waktu](notification-masuk-waktu.png)
