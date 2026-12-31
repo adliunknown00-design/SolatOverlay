@@ -1,4 +1,5 @@
 use crate::models::ZoneInfo;
+use chrono::{Local, NaiveDate};
 
 pub const JAKIM_ZONES: &[ZoneInfo] = &[
     ZoneInfo { code: "JHR01", state: "Johor", name: "Pulau Aur dan Pulau Pemanggil", lat: 2.448, lon: 104.525 },
@@ -62,13 +63,214 @@ pub const JAKIM_ZONES: &[ZoneInfo] = &[
     ZoneInfo { code: "WLY02", state: "Wilayah Persekutuan", name: "Labuan", lat: 5.2831, lon: 115.2308 },
 ];
 
-pub fn nearest_jakim_zone(lat: f64, lon: f64) -> &'static ZoneInfo {
-    JAKIM_ZONES
+// JAKIM's revised Selangor district zones take effect on 1 January 2027.
+// Keep all other states unchanged; these coordinates are district-center
+// representatives used for the offline calculation fallback and IP estimate.
+const SELANGOR_ZONES_2027: &[ZoneInfo] = &[
+    ZoneInfo {
+        code: "SGR01",
+        state: "Selangor",
+        name: "Hulu Selangor",
+        lat: 3.5667,
+        lon: 101.6667,
+    },
+    ZoneInfo {
+        code: "SGR02",
+        state: "Selangor",
+        name: "Gombak",
+        lat: 3.4500,
+        lon: 101.5500,
+    },
+    ZoneInfo {
+        code: "SGR03",
+        state: "Selangor",
+        name: "Petaling",
+        lat: 3.0738,
+        lon: 101.5183,
+    },
+    ZoneInfo {
+        code: "SGR04",
+        state: "Selangor",
+        name: "Hulu Langat",
+        lat: 3.0000,
+        lon: 101.8500,
+    },
+    ZoneInfo {
+        code: "SGR05",
+        state: "Selangor",
+        name: "Sepang",
+        lat: 2.7000,
+        lon: 101.7500,
+    },
+    ZoneInfo {
+        code: "SGR06",
+        state: "Selangor",
+        name: "Sabak Bernam",
+        lat: 3.7690,
+        lon: 100.9870,
+    },
+    ZoneInfo {
+        code: "SGR07",
+        state: "Selangor",
+        name: "Kuala Selangor",
+        lat: 3.3370,
+        lon: 101.2500,
+    },
+    ZoneInfo {
+        code: "SGR08",
+        state: "Selangor",
+        name: "Klang",
+        lat: 3.0449,
+        lon: 101.4456,
+    },
+    ZoneInfo {
+        code: "SGR09",
+        state: "Selangor",
+        name: "Kuala Langat",
+        lat: 2.8110,
+        lon: 101.5000,
+    },
+];
+
+pub fn jakim_zones_for_date(date: NaiveDate) -> Vec<ZoneInfo> {
+    let use_2027_zones = date >= NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+    let mut zones = JAKIM_ZONES
+        .iter()
+        .filter(|zone| !use_2027_zones || zone.state != "Selangor")
+        .cloned()
+        .collect::<Vec<_>>();
+    if use_2027_zones {
+        zones.extend_from_slice(SELANGOR_ZONES_2027);
+    }
+    zones
+}
+
+pub fn active_jakim_zones() -> Vec<ZoneInfo> {
+    jakim_zones_for_date(Local::now().date_naive())
+}
+
+pub fn nearest_jakim_zone_for_date(lat: f64, lon: f64, date: NaiveDate) -> ZoneInfo {
+    let change_date = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+    if date >= change_date {
+        // First determine whether the point belongs to Selangor at all using
+        // the old JAKIM zone representatives. This keeps Kuala Lumpur,
+        // Putrajaya, Negeri Sembilan and Pahang out of Selangor's broad bbox.
+        let latitude_in_selangor = (2.70..=3.75).contains(&lat);
+        let longitude_in_selangor = (101.15..=101.85).contains(&lon);
+        let near_legacy_selangor = nearest_zone_in(lat, lon, JAKIM_ZONES).state == "Selangor";
+        if latitude_in_selangor && longitude_in_selangor && near_legacy_selangor {
+            let code = if lat >= 3.55 && lon >= 101.6 {
+                "SGR01"
+            } else if lat >= 3.75 && lon < 101.75 {
+                "SGR06"
+            } else if lat >= 3.2 && lon < 101.3 {
+                "SGR07"
+            } else if lat >= 2.95 && lon <= 101.45 && lon >= 101.3 {
+                "SGR08"
+            } else if lon >= 101.7 && lat >= 2.9 {
+                "SGR04"
+            } else if lon >= 101.55 && lat < 3.15 {
+                "SGR05"
+            } else if lat < 2.9 && lon < 101.7 {
+                "SGR09"
+            } else if lat >= 3.2 {
+                "SGR02"
+            } else {
+                "SGR03"
+            };
+            return SELANGOR_ZONES_2027
+                .iter()
+                .find(|zone| zone.code == code)
+                .unwrap()
+                .clone();
+        }
+    }
+
+    let zones = jakim_zones_for_date(date);
+    nearest_zone_in(lat, lon, &zones)
+}
+
+fn nearest_zone_in(lat: f64, lon: f64, zones: &[ZoneInfo]) -> ZoneInfo {
+    zones
         .iter()
         .min_by(|a, b| {
             let da = (a.lat - lat).powi(2) + (a.lon - lon).powi(2);
             let db = (b.lat - lat).powi(2) + (b.lon - lon).powi(2);
             da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
         })
-        .unwrap_or(&JAKIM_ZONES[57])
+        .cloned()
+        .unwrap_or_else(|| JAKIM_ZONES[57].clone())
+}
+
+pub fn nearest_jakim_zone(lat: f64, lon: f64) -> ZoneInfo {
+    nearest_jakim_zone_for_date(lat, lon, Local::now().date_naive())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selangor_has_three_zones_before_2027_and_nine_from_2027() {
+        let before = jakim_zones_for_date(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap());
+        let after = jakim_zones_for_date(NaiveDate::from_ymd_opt(2027, 1, 1).unwrap());
+        assert_eq!(
+            before
+                .iter()
+                .filter(|zone| zone.state == "Selangor")
+                .count(),
+            3
+        );
+        assert_eq!(
+            after.iter().filter(|zone| zone.state == "Selangor").count(),
+            9
+        );
+        assert!(after
+            .iter()
+            .any(|zone| zone.code == "SGR09" && zone.name == "Kuala Langat"));
+    }
+
+    #[test]
+    fn nearest_zone_uses_2027_selangor_district_codes() {
+        let zone =
+            nearest_jakim_zone_for_date(3.45, 101.55, NaiveDate::from_ymd_opt(2027, 1, 1).unwrap());
+        assert_eq!(zone.code, "SGR02");
+        assert_eq!(zone.name, "Gombak");
+    }
+
+    #[test]
+    fn selangor_detection_covers_nine_districts() {
+        let date = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        let cases = [
+            (3.6, 101.6, "SGR01"),
+            (3.45, 101.55, "SGR02"),
+            (3.07, 101.52, "SGR03"),
+            (3.0, 101.85, "SGR04"),
+            (2.7, 101.75, "SGR05"),
+            (3.77, 100.99, "SGR06"),
+            (3.34, 101.25, "SGR07"),
+            (3.05, 101.4, "SGR08"),
+            (2.81, 101.5, "SGR09"),
+        ];
+        for (lat, lon, expected) in cases {
+            assert_eq!(nearest_jakim_zone_for_date(lat, lon, date).code, expected);
+        }
+    }
+
+    #[test]
+    fn selangor_update_does_not_capture_neighbouring_states() {
+        let date = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        assert_eq!(
+            nearest_jakim_zone_for_date(3.139, 101.6869, date).code,
+            "WLY01"
+        );
+        assert_eq!(
+            nearest_jakim_zone_for_date(2.7258, 101.9424, date).code,
+            "NGS03"
+        );
+        assert_eq!(
+            nearest_jakim_zone_for_date(3.8077, 103.326, date).code,
+            "PHG02"
+        );
+    }
 }

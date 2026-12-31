@@ -9,13 +9,13 @@ use crate::models::{
     AlertKind, AppSettings, AppSnapshot, DataSourceKind, OverlayAlertPayload, ZoneInfo,
 };
 use crate::overlay::{apply_no_activate_style, hide_overlay_window};
-use crate::providers::detect_location_by_ip;
+use crate::providers::{detect_location_by_ip, migrate_selangor_zone};
 use crate::scheduler::{
     compute_next_event, find_day, refresh_schedules, start_scheduler, trigger_overlay_and_toast,
     AppState,
 };
 use crate::storage::{load_settings, save_settings};
-use crate::zones::JAKIM_ZONES;
+use crate::zones::active_jakim_zones;
 use chrono::{Duration, Local};
 use std::sync::Arc;
 use tauri::{
@@ -65,7 +65,7 @@ async fn get_snapshot(state: State<'_, Arc<AppState>>) -> Result<AppSnapshot, St
 
 #[tauri::command]
 fn list_jakim_zones() -> Vec<ZoneInfo> {
-    JAKIM_ZONES.to_vec()
+    active_jakim_zones()
 }
 
 #[tauri::command]
@@ -75,6 +75,7 @@ async fn update_settings(
     new_settings: AppSettings,
 ) -> Result<AppSnapshot, String> {
     let mut updated = new_settings;
+    migrate_selangor_zone(&mut updated).await;
     updated.initialized = true;
     save_settings(&app, &updated)?;
 
@@ -108,7 +109,9 @@ async fn detect_location(
     state: State<'_, Arc<AppState>>,
 ) -> Result<AppSnapshot, String> {
     let mut s = state.settings.lock().await.clone();
-    if detect_location_by_ip(&mut s).await {
+    let location_changed = detect_location_by_ip(&mut s).await;
+    let zone_changed = migrate_selangor_zone(&mut s).await;
+    if location_changed || zone_changed {
         s.initialized = true;
         save_settings(&app, &s)?;
         *state.settings.lock().await = s;
@@ -118,10 +121,7 @@ async fn detect_location(
 }
 
 #[tauri::command]
-async fn toggle_mute(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
-) -> Result<bool, String> {
+async fn toggle_mute(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<bool, String> {
     let mut s = state.settings.lock().await;
     s.mute_all = !s.mute_all;
     let muted = s.mute_all;
@@ -232,8 +232,10 @@ pub fn run() {
             }
 
             // Bina System Tray
-            let open_item = MenuItem::with_id(app, "open", "Buka Jadual Solat", true, None::<&str>)?;
-            let mute_item = MenuItem::with_id(app, "mute", "Bisu / Nyahbisu Audio", true, None::<&str>)?;
+            let open_item =
+                MenuItem::with_id(app, "open", "Buka Jadual Solat", true, None::<&str>)?;
+            let mute_item =
+                MenuItem::with_id(app, "mute", "Bisu / Nyahbisu Audio", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&open_item, &mute_item, &quit_item])?;
 
@@ -274,13 +276,28 @@ pub fn run() {
                 let state_init = state.clone();
                 tauri::async_runtime::spawn(async move {
                     if detect_location_by_ip(&mut settings).await {
+                        migrate_selangor_zone(&mut settings).await;
                         settings.initialized = true;
                         let _ = save_settings(&app_init, &settings);
                         *state_init.settings.lock().await = settings;
                         refresh_schedules(&app_init, &state_init, true).await;
                     } else {
+                        migrate_selangor_zone(&mut settings).await;
                         settings.initialized = true;
                         let _ = save_settings(&app_init, &settings);
+                        *state_init.settings.lock().await = settings;
+                        refresh_schedules(&app_init, &state_init, true).await;
+                    }
+                });
+            } else {
+                let app_init = handle.clone();
+                let state_init = state.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut settings = state_init.settings.lock().await.clone();
+                    if migrate_selangor_zone(&mut settings).await {
+                        let _ = save_settings(&app_init, &settings);
+                        *state_init.settings.lock().await = settings;
+                        refresh_schedules(&app_init, &state_init, true).await;
                     }
                 });
             }
