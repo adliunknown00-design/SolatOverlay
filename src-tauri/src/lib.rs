@@ -25,6 +25,7 @@ use tauri::{
     AppHandle, Manager, State, WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_updater::UpdaterExt;
 
 #[tauri::command]
 async fn get_snapshot(state: State<'_, Arc<AppState>>) -> Result<AppSnapshot, String> {
@@ -213,6 +214,8 @@ pub fn run() {
             Some(vec!["--minimized"]),
         ))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let handle = app.handle().clone();
             let mut settings = load_settings(&handle);
@@ -220,6 +223,15 @@ pub fn run() {
 
             let state = Arc::new(AppState::new(settings.clone()));
             app.manage(state.clone());
+
+            // Check once at launch. The UI can also request an on-demand check;
+            // failures stay non-fatal and are reported by the settings panel.
+            let updater_app = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Ok(updater) = updater_app.updater() {
+                    let _ = updater.check().await;
+                }
+            });
 
             // Konfigurasi tetingkap overlay tanpa fokus
             if let Some(overlay_win) = app.get_webview_window("overlay") {

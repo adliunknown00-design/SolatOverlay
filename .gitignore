@@ -1,5 +1,7 @@
 # Dependencies & Build outputs
 node_modules/
+*.key
+*.key.pub
 dist/
 src-tauri/target/
 src-tauri/gen/

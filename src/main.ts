@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { check } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
 import {
   AppSettings,
   AppSnapshot,
@@ -62,6 +64,77 @@ const STRINGS = {
 let currentSnapshot: AppSnapshot | null = null;
 let zones: ZoneInfo[] = [];
 let countdownTimer: number | null = null;
+let availableUpdate: Awaited<ReturnType<typeof check>> = null;
+let updateBusy = false;
+
+function setUpdateStatus(message: string, isError = false) {
+  const status = document.getElementById("update-status")!;
+  status.textContent = message;
+  status.classList.toggle("error-text", isError);
+}
+
+async function checkForUpdates(showError = true) {
+  if (updateBusy) return;
+  updateBusy = true;
+  const checkButton = document.getElementById("btn-check-update") as HTMLButtonElement;
+  checkButton.disabled = true;
+  setUpdateStatus("Sedang menyemak kemas kini…");
+  document.getElementById("btn-install-update")!.classList.add("hidden");
+  document.getElementById("update-notes")!.classList.add("hidden");
+  try {
+    availableUpdate = await check({ timeout: 15000 });
+    if (!availableUpdate) {
+      setUpdateStatus("Aplikasi anda sudah versi terkini.");
+      return;
+    }
+    setUpdateStatus(`Versi ${availableUpdate.version} tersedia.`);
+    const notes = availableUpdate.body?.trim();
+    if (notes) {
+      const notesEl = document.getElementById("update-notes")!;
+      notesEl.textContent = notes;
+      notesEl.classList.remove("hidden");
+    }
+    document.getElementById("btn-install-update")!.classList.remove("hidden");
+  } catch (error) {
+    if (showError) {
+      const details = String(error);
+      const message = details.includes("__TAURI_UPDATER_PUBLIC_KEY__")
+        ? "Updater belum diaktifkan: public key tandatangan belum dikonfigurasi."
+        : `Gagal menyemak kemas kini: ${details}`;
+      setUpdateStatus(message, true);
+    } else {
+      setUpdateStatus("Semakan kemas kini tidak berjaya. Cuba semula kemudian.", true);
+    }
+  } finally {
+    updateBusy = false;
+    checkButton.disabled = false;
+  }
+}
+
+async function installAvailableUpdate() {
+  if (!availableUpdate || updateBusy) return;
+  updateBusy = true;
+  const installButton = document.getElementById("btn-install-update") as HTMLButtonElement;
+  installButton.disabled = true;
+  setUpdateStatus("Memuat turun dan memasang kemas kini…");
+  try {
+    await availableUpdate.downloadAndInstall((event) => {
+      if (event.event === "Started") {
+        const size = event.data.contentLength;
+        setUpdateStatus(size ? `Memuat turun kemas kini (0 / ${Math.ceil(size / 1024)} KB)…` : "Memuat turun kemas kini…");
+      } else if (event.event === "Progress") {
+        setUpdateStatus("Memuat turun kemas kini…");
+      } else if (event.event === "Finished") {
+        setUpdateStatus("Kemas kini dimuat turun. Aplikasi akan dimulakan semula…");
+      }
+    });
+    await relaunch();
+  } catch (error) {
+    setUpdateStatus(`Kemas kini gagal: ${String(error)}`, true);
+    installButton.disabled = false;
+    updateBusy = false;
+  }
+}
 
 function sourceLabel(src: DataSourceKind): string {
   if (src === "waktu_solat") return "Waktu Solat API";
@@ -353,7 +426,15 @@ async function init() {
     }, 1500);
   });
 
+  document.getElementById("btn-check-update")!.addEventListener("click", () => {
+    void checkForUpdates(true);
+  });
+  document.getElementById("btn-install-update")!.addEventListener("click", () => {
+    void installAvailableUpdate();
+  });
+
   await loadSnapshot();
+  void checkForUpdates(false);
   if (currentSnapshot?.settings.country_code.toUpperCase() === "MY") {
     await detectZoneFromCoordinates(currentSnapshot.settings.latitude, currentSnapshot.settings.longitude);
   } else {

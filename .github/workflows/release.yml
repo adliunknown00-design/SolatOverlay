@@ -1,0 +1,89 @@
+name: Build and publish Tauri release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install NSIS
+        run: choco install nsis --yes --no-progress
+
+      - name: Install WiX Toolset
+        run: choco install wixtoolset --yes --no-progress
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and publish signed updater artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Solat Overlay ${{ github.ref_name }}
+          releaseBody: See the release notes for changes and fixes.
+          releaseDraft: false
+          prerelease: true
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: false
+          projectPath: .
+          args: --bundles nsis msi
+
+      - name: Publish the latest Alpha updater manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $release = gh api "repos/${{ github.repository }}/releases/tags/$tag" | ConvertFrom-Json
+          if (-not $release.prerelease) { Write-Host 'Stable release does not replace the Alpha update channel.'; exit 0 }
+          $manifestDir = Join-Path $env:RUNNER_TEMP 'updater-manifest'
+          New-Item -ItemType Directory -Force -Path $manifestDir | Out-Null
+          gh release download $tag --repo '${{ github.repository }}' --pattern latest.json --dir $manifestDir
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download latest.json from the release.' }
+          $manifestPath = Join-Path $manifestDir 'latest.json'
+          $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
+          if ($manifest.version -notmatch '-alpha\.') { throw "Refusing to publish non-Alpha updater version: $($manifest.version)" }
+          $headers = @{
+            Authorization = "Bearer $env:GITHUB_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'X-GitHub-Api-Version' = '2022-11-28'
+          }
+          $uri = 'https://api.github.com/repos/${{ github.repository }}/contents/latest.json'
+          $sha = $null
+          try {
+            $existing = Invoke-RestMethod -Headers $headers -Uri "$uri`?ref=main"
+            $sha = $existing.sha
+          } catch {
+            if ($_.Exception.Response.StatusCode.value__ -ne 404) { throw }
+          }
+          $payload = @{
+            message = "Update updater manifest for $tag"
+            content = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($manifestPath))
+            branch = 'main'
+          }
+          if ($sha) { $payload.sha = $sha }
+          Invoke-RestMethod -Method Put -Headers $headers -Uri $uri -ContentType 'application/json' -Body ($payload | ConvertTo-Json -Depth 5) | Out-Null

@@ -1,0 +1,11 @@
+{
+  "version": "0.1.1-alpha.1",
+  "notes": "Updater channel initialized. Check Alpha releases for updates.",
+  "pub_date": "2027-01-01T00:00:00Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "__TAURI_UPDATER_SIGNATURE__",
+      "url": "https://github.com/adliunknown00-design/SolatOverlay/releases/download/v0.1.1-alpha.1/Solat.Overlay_0.1.1-alpha.1_x64-setup.exe"
+    }
+  }
+}

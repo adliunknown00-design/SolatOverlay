@@ -225,6 +225,48 @@ body {
   border-radius: 12px;
 }
 
+.update-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.update-card h2 {
+  font-size: 12px;
+}
+
+.update-card p {
+  margin-top: 3px;
+  font-size: 11px;
+}
+
+.update-notes {
+  white-space: pre-wrap;
+}
+
+.update-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@media (max-width: 400px) {
+  .update-card {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .update-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
 .location-card-header {
   display: flex;
   align-items: center;
