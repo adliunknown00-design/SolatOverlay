@@ -132,15 +132,34 @@ const SELANGOR_ZONES_2027: &[ZoneInfo] = &[
     },
 ];
 
+// JAKIM's revised Sarawak zones take effect on 1 January 2027.
+// Representative coordinates are used only for offline fallback and as a
+// backup when the API's coordinate-to-zone lookup is unavailable.
+const SARAWAK_ZONES_2027: &[ZoneInfo] = &[
+    ZoneInfo { code: "SWK01", state: "Sarawak", name: "Bario, Ba'kelalan", lat: 3.7350, lon: 115.4780 },
+    ZoneInfo { code: "SWK02", state: "Sarawak", name: "Merapok", lat: 4.9850, lon: 115.6200 },
+    ZoneInfo { code: "SWK03", state: "Sarawak", name: "Lawas, Sundar, Trusan, Limbang, Nanga Mendamit", lat: 4.7501, lon: 115.0001 },
+    ZoneInfo { code: "SWK04", state: "Sarawak", name: "Sungai Asap, Long Murum, Long Busang, Belaga", lat: 2.7500, lon: 113.7800 },
+    ZoneInfo { code: "SWK05", state: "Sarawak", name: "Miri, Bekenu, Sibuti, Marudi, Mulu, Subis, Beluru, Tinjar, Telang Usan, Long Lama, Long Bedian, Niah, Suai", lat: 4.3995, lon: 113.9914 },
+    ZoneInfo { code: "SWK06", state: "Sarawak", name: "Sebauh, Pandan, Bintulu, Tatau", lat: 3.1667, lon: 113.0333 },
+    ZoneInfo { code: "SWK07", state: "Sarawak", name: "Bukit Mabong, Nanga Merit, Kapit, Song", lat: 2.0167, lon: 112.9333 },
+    ZoneInfo { code: "SWK08", state: "Sarawak", name: "Balingian, Mukah, Oya, Dalat, Igan, Selangau, Kanowit, Sibu", lat: 2.2873, lon: 111.8305 },
+    ZoneInfo { code: "SWK09", state: "Sarawak", name: "Matu, Daro, Julau, Bintangor, Pakan, Meradong, Sarikei, Tanjung Manis, Belawai, Rajang", lat: 2.1286, lon: 111.5228 },
+    ZoneInfo { code: "SWK10", state: "Sarawak", name: "Kabong, Roban, Saratok, Nanga Budu, Pusa, Debak, Spaoh, Betong, Lubok Antu, Engkilili, Sri Aman, Lingga, Pantu", lat: 1.2371, lon: 111.4622 },
+    ZoneInfo { code: "SWK11", state: "Sarawak", name: "Maludam, Sebuyau, Simunjan, Gedong, Tebedu, Balai Ringin, Serian, Sadong Jaya, Asajaya, Samarahan", lat: 1.4600, lon: 110.4900 },
+    ZoneInfo { code: "SWK12", state: "Sarawak", name: "Siburan, Padawan, Bau, Kuching, Lundu, Sematan", lat: 1.5533, lon: 110.3592 },
+];
+
 pub fn jakim_zones_for_date(date: NaiveDate) -> Vec<ZoneInfo> {
     let use_2027_zones = date >= NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
     let mut zones = JAKIM_ZONES
         .iter()
-        .filter(|zone| !use_2027_zones || zone.state != "Selangor")
+        .filter(|zone| !use_2027_zones || (zone.state != "Selangor" && zone.state != "Sarawak"))
         .cloned()
         .collect::<Vec<_>>();
     if use_2027_zones {
         zones.extend_from_slice(SELANGOR_ZONES_2027);
+        zones.extend_from_slice(SARAWAK_ZONES_2027);
     }
     zones
 }
@@ -255,6 +274,23 @@ mod tests {
         for (lat, lon, expected) in cases {
             assert_eq!(nearest_jakim_zone_for_date(lat, lon, date).code, expected);
         }
+    }
+
+    #[test]
+    fn sarawak_has_nine_zones_before_2027_and_twelve_from_2027() {
+        let before = jakim_zones_for_date(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap());
+        let after = jakim_zones_for_date(NaiveDate::from_ymd_opt(2027, 1, 1).unwrap());
+        assert_eq!(
+            before.iter().filter(|zone| zone.state == "Sarawak").count(),
+            9
+        );
+        assert_eq!(
+            after.iter().filter(|zone| zone.state == "Sarawak").count(),
+            12
+        );
+        assert!(after
+            .iter()
+            .any(|zone| zone.code == "SWK12" && zone.name.contains("Kuching")));
     }
 
     #[test]

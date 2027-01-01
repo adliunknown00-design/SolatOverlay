@@ -239,6 +239,21 @@ async function init() {
   });
   selZone.addEventListener("change", setCoordinatesFromZone);
 
+  const detectZoneFromCoordinates = async (latitude: number, longitude: number) => {
+    try {
+      const detected = await invoke<ZoneInfo>("detect_zone_for_coordinates", { latitude, longitude });
+      const detectedZone = zones.find((zone) => zone.code === detected.code);
+      if (detectedZone) {
+        selState.value = detectedZone.state;
+        populateZones(detectedZone.code);
+        document.getElementById("inp-lat")!.textContent = latitude.toFixed(4);
+        document.getElementById("inp-lon")!.textContent = longitude.toFixed(4);
+      }
+    } catch {
+      // Keep the backend's location selection if a zone lookup is unavailable.
+    }
+  };
+
   const tabSchedule = document.getElementById("btn-tab-schedule")!;
   const tabSettings = document.getElementById("btn-tab-settings")!;
   const viewSchedule = document.getElementById("view-schedule")!;
@@ -274,13 +289,8 @@ async function init() {
   document.getElementById("btn-detect")!.addEventListener("click", async () => {
     const snap = await invoke<AppSnapshot>("detect_location");
     renderSnapshot(snap);
-    if (snap.settings.country_code.toUpperCase() === "MY") {
-      const detectedZone = zones.find((zone) => zone.code === snap.settings.zone_code);
-      if (detectedZone) {
-        selState.value = detectedZone.state;
-        populateZones(detectedZone.code);
-      }
-    }
+    if (snap.settings.country_code.toUpperCase() === "MY")
+      await detectZoneFromCoordinates(snap.settings.latitude, snap.settings.longitude);
   });
 
   document.getElementById("btn-test-masuk")!.addEventListener("click", async () => {
@@ -344,13 +354,17 @@ async function init() {
   });
 
   await loadSnapshot();
-  const initialZone = zones.find((zone) => zone.code === currentSnapshot?.settings.zone_code);
-  if (initialZone) {
-    selState.value = initialZone.state;
-    populateZones(initialZone.code);
-    setCoordinatesFromZone();
+  if (currentSnapshot?.settings.country_code.toUpperCase() === "MY") {
+    await detectZoneFromCoordinates(currentSnapshot.settings.latitude, currentSnapshot.settings.longitude);
   } else {
-    populateZones();
+    const initialZone = zones.find((zone) => zone.code === currentSnapshot?.settings.zone_code);
+    if (initialZone) {
+      selState.value = initialZone.state;
+      populateZones(initialZone.code);
+      setCoordinatesFromZone();
+    } else {
+      populateZones();
+    }
   }
 }
 

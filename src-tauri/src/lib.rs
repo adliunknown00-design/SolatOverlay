@@ -16,6 +16,7 @@ use crate::scheduler::{
 };
 use crate::storage::{load_settings, save_settings};
 use crate::zones::active_jakim_zones;
+use crate::zones::nearest_jakim_zone_for_date;
 use chrono::{Duration, Local};
 use std::sync::Arc;
 use tauri::{
@@ -66,6 +67,24 @@ async fn get_snapshot(state: State<'_, Arc<AppState>>) -> Result<AppSnapshot, St
 #[tauri::command]
 fn list_jakim_zones() -> Vec<ZoneInfo> {
     active_jakim_zones()
+}
+
+#[tauri::command]
+async fn detect_zone_for_coordinates(latitude: f64, longitude: f64) -> Result<ZoneInfo, String> {
+    if !latitude.is_finite() || !(-90.0..=90.0).contains(&latitude) {
+        return Err("Latitud tidak sah".to_string());
+    }
+    if !longitude.is_finite() || !(-180.0..=180.0).contains(&longitude) {
+        return Err("Longitud tidak sah".to_string());
+    }
+    match crate::providers::lookup_zone_for_coordinates(latitude, longitude).await {
+        Ok(zone) => Ok(zone),
+        Err(_) => Ok(nearest_jakim_zone_for_date(
+            latitude,
+            longitude,
+            Local::now().date_naive(),
+        )),
+    }
 }
 
 #[tauri::command]
@@ -308,6 +327,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             list_jakim_zones,
+            detect_zone_for_coordinates,
             update_settings,
             refresh_now,
             detect_location,

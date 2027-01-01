@@ -1,6 +1,8 @@
-use crate::models::{AppSettings, DataSourceKind, MonthlySchedule, PrayerDay, ProviderMode};
+use crate::models::{
+    AppSettings, DataSourceKind, MonthlySchedule, PrayerDay, ProviderMode, ZoneInfo,
+};
 use crate::storage::{load_cached_month, save_cached_month};
-use crate::zones::nearest_jakim_zone;
+use crate::zones::{active_jakim_zones, nearest_jakim_zone};
 use chrono::{Datelike, Duration, Local, NaiveDate};
 use salah::{Coordinates, Madhab, Method, Parameters, Prayer, PrayerSchedule};
 use serde::Deserialize;
@@ -156,7 +158,10 @@ pub async fn detect_location_by_ip(settings: &mut AppSettings) -> bool {
     if let (Some(lat), Some(lon)) = (data.latitude, data.longitude) {
         let cc = data.country_code.unwrap_or_else(|| "MY".to_string());
         let detected_zone = if cc.eq_ignore_ascii_case("MY") {
-            Some(nearest_jakim_zone(lat, lon))
+            match lookup_zone_for_coordinates(lat, lon).await {
+                Ok(zone) => Some(zone),
+                Err(_) => Some(nearest_jakim_zone(lat, lon)),
+            }
         } else {
             None
         };
@@ -175,6 +180,32 @@ pub async fn detect_location_by_ip(settings: &mut AppSettings) -> bool {
         return true;
     }
     false
+}
+
+pub async fn lookup_zone_for_coordinates(lat: f64, lon: f64) -> Result<ZoneInfo, String> {
+    #[derive(Deserialize)]
+    struct ApiZone {
+        zone: String,
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(StdDuration::from_secs(5))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let response = client
+        .get(format!("https://api.waktusolat.app/zones/{lat}/{lon}"))
+        .header("User-Agent", "SolatOverlay/0.1")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("Zone lookup returned HTTP {}", response.status()));
+    }
+    let api_zone: ApiZone = response.json().await.map_err(|e| e.to_string())?;
+    active_jakim_zones()
+        .into_iter()
+        .find(|zone| zone.code == api_zone.zone)
+        .ok_or_else(|| format!("Unknown JAKIM zone {}", api_zone.zone))
 }
 
 async fn fetch_jakim_month(zone: &str, year: i32, month: u32) -> Result<MonthlySchedule, String> {
@@ -263,6 +294,15 @@ mod tests {
         let new_key = cache_key_for_date(&settings, NaiveDate::from_ymd_opt(2027, 1, 1).unwrap());
         assert_ne!(old_key, new_key);
     }
+
+    #[test]
+    fn cache_key_changes_for_sarawak_zone_catalog() {
+        let mut settings = AppSettings::default();
+        settings.zone_code = "SWK08".to_string();
+        let old_key = cache_key_for_date(&settings, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap());
+        let new_key = cache_key_for_date(&settings, NaiveDate::from_ymd_opt(2027, 1, 1).unwrap());
+        assert_ne!(old_key, new_key);
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -284,15 +324,17 @@ struct WaktuSolatV2Day {
     isha: i64,
 }
 
-pub async fn migrate_selangor_zone_for_date(settings: &mut AppSettings, date: NaiveDate) -> bool {
+pub async fn migrate_2027_zone_for_date(settings: &mut AppSettings, date: NaiveDate) -> bool {
     if date < NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()
         || !settings.country_code.eq_ignore_ascii_case("MY")
-        || !matches!(settings.zone_code.as_str(), "SGR01" | "SGR02" | "SGR03")
+        || !(settings.zone_code.starts_with("SGR") || settings.zone_code.starts_with("SWK"))
     {
         return false;
     }
 
-    let zone = nearest_jakim_zone(settings.latitude, settings.longitude);
+    let Ok(zone) = lookup_zone_for_coordinates(settings.latitude, settings.longitude).await else {
+        return false;
+    };
     let changed = settings.zone_code != zone.code;
     if changed {
         settings.zone_code = zone.code.to_string();
@@ -302,7 +344,7 @@ pub async fn migrate_selangor_zone_for_date(settings: &mut AppSettings, date: Na
 }
 
 pub async fn migrate_selangor_zone(settings: &mut AppSettings) -> bool {
-    migrate_selangor_zone_for_date(settings, Local::now().date_naive()).await
+    migrate_2027_zone_for_date(settings, Local::now().date_naive()).await
 }
 
 async fn fetch_waktu_solat_month(
@@ -329,6 +371,60 @@ async fn fetch_waktu_solat_month(
         .await
         .map_err(|e| format!("Ralat JSON Waktu Solat API: {e}"))?;
     parse_waktu_solat_v2_body(body, zone, year, month)
+}
+
+async fn fetch_jakim_via_waktu_solat_v1(
+    zone: &str,
+    year: i32,
+    month: u32,
+) -> Result<MonthlySchedule, String> {
+    let client = reqwest::Client::builder()
+        .timeout(StdDuration::from_secs(10))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let url = format!("https://api.waktusolat.app/solat/{zone}?year={year}&month={month}");
+    let response = client
+        .get(&url)
+        .header("User-Agent", "SolatOverlay/0.1")
+        .send()
+        .await
+        .map_err(|e| format!("Ralat rangkaian Waktu Solat API v1: {e}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Status Waktu Solat API v1 HTTP {}",
+            response.status()
+        ));
+    }
+    let body: JakimResponse = response
+        .json()
+        .await
+        .map_err(|e| format!("Ralat JSON Waktu Solat API v1: {e}"))?;
+    let raw_days = body.prayer_time.unwrap_or_default();
+    let days = raw_days
+        .into_iter()
+        .filter_map(|day| {
+            Some(PrayerDay {
+                date: parse_jakim_date(&day.date)?,
+                imsak: trim_hhmm(&day.imsak),
+                subuh: trim_hhmm(&day.fajr),
+                syuruk: trim_hhmm(&day.syuruk),
+                zohor: trim_hhmm(&day.dhuhr),
+                asar: trim_hhmm(&day.asr),
+                maghrib: trim_hhmm(&day.maghrib),
+                isyak: trim_hhmm(&day.isha),
+            })
+        })
+        .collect::<Vec<_>>();
+    if days.is_empty() {
+        return Err("Waktu Solat API v1 tidak memulangkan jadual yang sah".to_string());
+    }
+    Ok(MonthlySchedule {
+        year,
+        month,
+        source: DataSourceKind::WaktuSolat,
+        key: format!("waktusolat_v1_{zone}"),
+        days,
+    })
 }
 
 fn parse_waktu_solat_v2_body(
@@ -512,10 +608,8 @@ pub async fn get_or_fetch_month(
     let mut effective_settings = settings.clone();
     let mut note: Option<String> = None;
     if effective_settings.country_code.eq_ignore_ascii_case("MY")
-        && matches!(
-            effective_settings.zone_code.as_str(),
-            "SGR01" | "SGR02" | "SGR03"
-        )
+        && (effective_settings.zone_code.starts_with("SGR")
+            || effective_settings.zone_code.starts_with("SWK"))
     {
         migrate_selangor_zone(&mut effective_settings).await;
     }
@@ -529,7 +623,19 @@ pub async fn get_or_fetch_month(
     }
 
     let fetched = match settings.provider_mode {
-        ProviderMode::WaktuSolat => fetch_waktu_solat_month(&settings.zone_code, year, month).await,
+        ProviderMode::WaktuSolat => {
+            match fetch_waktu_solat_month(&settings.zone_code, year, month).await {
+                Ok(schedule) => Ok(schedule),
+                Err(v2_error) => {
+                    match fetch_jakim_via_waktu_solat_v1(&settings.zone_code, year, month).await {
+                        Ok(schedule) => Ok(schedule),
+                        Err(v1_error) => Err(format!(
+                            "Waktu Solat API v2 gagal ({v2_error}); v1 gagal ({v1_error})"
+                        )),
+                    }
+                }
+            }
+        }
         ProviderMode::Offline => Ok(compute_offline_month(
             settings.latitude,
             settings.longitude,
@@ -549,17 +655,27 @@ pub async fn get_or_fetch_month(
                         }
                         Ok(s)
                     }
-                    Err(err_api) => match fetch_jakim_month(&settings.zone_code, year, month).await
-                    {
-                        Ok(s) => {
-                            note = Some(format!("Waktu Solat API gagal ({err_api}). Menggunakan JAKIM e-Solat sebagai sandaran."));
-                            Ok(s)
+                    Err(err_v2) => {
+                        match fetch_jakim_via_waktu_solat_v1(&settings.zone_code, year, month).await
+                        {
+                            Ok(s) => {
+                                note = Some(format!("Waktu Solat API v2 gagal ({err_v2}). Menggunakan endpoint v1 sebagai sandaran."));
+                                Ok(s)
+                            }
+                            Err(err_v1) => {
+                                match fetch_jakim_month(&settings.zone_code, year, month).await {
+                                    Ok(s) => {
+                                        note = Some(format!("Waktu Solat API gagal ({err_v2}; {err_v1}). Menggunakan JAKIM e-Solat sebagai sandaran."));
+                                        Ok(s)
+                                    }
+                                    Err(err_jakim) => {
+                                        note = Some(format!("Semua sumber Malaysia gagal ({err_v2}; {err_v1}; {err_jakim}). Menggunakan kiraan luar talian."));
+                                        Err(err_jakim)
+                                    }
+                                }
+                            }
                         }
-                        Err(err_jakim) => {
-                            note = Some(format!("Waktu Solat API dan JAKIM gagal ({err_api}; {err_jakim}). Menggunakan kiraan luar talian."));
-                            Err(err_jakim)
-                        }
-                    },
+                    }
                 }
             } else {
                 match fetch_aladhan_month(settings.latitude, settings.longitude, year, month).await
